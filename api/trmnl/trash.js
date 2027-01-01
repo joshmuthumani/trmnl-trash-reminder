@@ -1,41 +1,14 @@
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
-import timezone from "dayjs/plugin/timezone.js";
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
-
-// ---- CONFIG ----
-const TZ = "America/Los_Angeles";
-const ACTIVE_WEEKDAY = 0;                     // Sunday
-const ACTIVE_START = { hour: 6, minute: 0 }; // 6:00 PM
-const ACTIVE_END   = { hour: 21, minute: 30 };// 8:30 PM
-const RECYCLE_ANCHOR_SUNDAY = "2025-08-24";   // known T+R Sunday
-
-// ---- HELPERS ----
-const nowLocal = () => dayjs().tz(TZ);
-const startOfLocalDay = (d = dayjs()) => d.tz(TZ).startOf("day");
-
-function isWithinActiveWindow(d = nowLocal()) {
-  const local = d.tz(TZ);
-  if (local.day() !== ACTIVE_WEEKDAY) return false;
-  const start = local.hour(ACTIVE_START.hour).minute(ACTIVE_START.minute).second(0);
-  const end   = local.hour(ACTIVE_END.hour).minute(ACTIVE_END.minute).second(0);
-  return local.isAfter(start) && local.isBefore(end);
-}
-
-function thisSunday(d = nowLocal()) {
-  const local = d.tz(TZ);
-  const delta = (local.day() - 0 + 7) % 7;
-  return local.subtract(delta, "day").startOf("day");
-}
-
-function isRecycleSunday(d = nowLocal()) {
-  const sunday = thisSunday(d);
-  const anchor = startOfLocalDay(dayjs(RECYCLE_ANCHOR_SUNDAY));
-  const weeks = sunday.diff(anchor, "week");
-  return ((weeks % 2) + 2) % 2 === 0; // safe modulo
-}
+import {
+  ACTIVE_END,
+  ACTIVE_START,
+  ACTIVE_WEEKDAY,
+  TZ,
+  isRecycleSunday,
+  isWithinActiveWindow,
+  nextPickupText,
+  nowLocal,
+} from "../../lib/schedule.js";
 
 export default function handler(req, res) {
   const method = (req.method || "GET").toUpperCase();
@@ -43,6 +16,8 @@ export default function handler(req, res) {
   const forceActive = String(req.query.active || "") === "1";  // preview
   const dateOverride = req.query.date;                         // YYYY-MM-DD
   const localNow = dateOverride ? dayjs.tz(dateOverride, TZ) : nowLocal();
+  const activeNow = forceActive || isWithinActiveWindow(localNow);
+  const nextPickup = activeNow ? "" : nextPickupText(localNow, force === "recycle");
   const updatedAt = localNow.format("MMM D, h:mm a");
   const startStr = `${String(ACTIVE_START.hour).padStart(2, "0")}:${String(ACTIVE_START.minute).padStart(2, "0")}`;
   const endStr = `${String(ACTIVE_END.hour).padStart(2, "0")}:${String(ACTIVE_END.minute).padStart(2, "0")}`;
@@ -54,11 +29,17 @@ export default function handler(req, res) {
     <meta charset="utf-8" />
     <link rel="stylesheet" href="https://usetrmnl.com/css/latest/plugins.css">
     <script src="https://usetrmnl.com/js/latest/plugins.js"></script>
+    <style>
+      .wrap{display:flex;align-items:center;justify-content:center;height:100%;}
+      .next-pickup{font-size:32px;font-weight:800;text-align:center}
+    </style>
   </head>
   <body class="environment trmnl">
     <div class="screen">
       <div class="view view--full">
-        <div class="layout"></div>
+        <div class="layout wrap">
+          <div class="next-pickup">${nextPickup}</div>
+        </div>
         <div class="title_bar">
           <span class="title">Pickup</span>
           <span class="instance">Inactive</span>
@@ -124,7 +105,6 @@ export default function handler(req, res) {
 
   // --- Fragment support for TRMNL Private Plugins ---
   const isFragment = String(req.query.fragment || "") === "1";
-  const activeNow = forceActive || isWithinActiveWindow(localNow);
 
   const fragment = `\
 <div class="screen">
@@ -148,6 +128,7 @@ export default function handler(req, res) {
   <div class="view view--full">
     <div class="layout wrap">
       <div class="stack">
+        <div class="title">${nextPickup}</div>
         <div class="subtitle">${subtitleText}</div>
       </div>
     </div>
