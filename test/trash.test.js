@@ -129,3 +129,39 @@ test("the fragment endpoint includes the next pickup in base64 HTML", () => {
   const html = Buffer.from(payload.html_base64, "base64").toString("utf8");
   assertNextPickup(html, "Next: Sun Jan 3, Trash");
 });
+
+const activeWindowDates = ["2027-03-14", "2026-11-01", "2027-01-03"];
+const activeWindowCases = [
+  ["05:00:00", "Inactive"],
+  ["05:59:00", "Inactive"],
+  ["06:00:00", "Sunday"],
+  ["06:59:00", "Sunday"],
+  ["21:29:00", "Sunday"],
+  ["21:30:00", "Inactive"],
+];
+
+for (const [timezone, januaryOffset] of [["UTC", 0], ["America/Los_Angeles", 480]]) {
+  test(`active window with server TZ=${timezone}`, async (t) => {
+    const originalTimezone = process.env.TZ;
+    process.env.TZ = timezone;
+    try {
+      assert.equal(new Date("2027-01-03T12:00:00Z").getTimezoneOffset(), januaryOffset);
+
+      for (const sunday of activeWindowDates) {
+        for (const [time, expected] of activeWindowCases) {
+          const date = `${sunday}T${time}`;
+          await t.test(`${date} in Los Angeles renders ${expected}`, () => {
+            for (const output of outputs) {
+              const { body } = request(output, { date });
+              const html = htmlFrom(output, body);
+              assert.ok(html.includes(`class="instance">${expected}</span>`), output.name);
+            }
+          });
+        }
+      }
+    } finally {
+      if (originalTimezone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimezone;
+    }
+  });
+}
