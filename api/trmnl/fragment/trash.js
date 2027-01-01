@@ -1,45 +1,13 @@
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
-import timezone from "dayjs/plugin/timezone.js";
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
-
-const TZ = "America/Los_Angeles";
-const ACTIVE_WEEKDAY = 0;
-const ACTIVE_START = { hour: 6, minute: 0 };
-const ACTIVE_END = { hour: 21, minute: 30 };
-const RECYCLE_ANCHOR_SUNDAY = "2025-08-24";
-
-const nowLocal = () => dayjs().tz(TZ);
-const startOfLocalDay = (d = dayjs()) => d.tz(TZ).startOf("day");
-
-function isWithinActiveWindow(d = nowLocal()) {
-  const local = d.tz(TZ);
-  if (local.day() !== ACTIVE_WEEKDAY) return false;
-  const start = local
-    .hour(ACTIVE_START.hour)
-    .minute(ACTIVE_START.minute)
-    .second(0);
-  const end = local
-    .hour(ACTIVE_END.hour)
-    .minute(ACTIVE_END.minute)
-    .second(0);
-  return local.isAfter(start) && local.isBefore(end);
-}
-
-function thisSunday(d = nowLocal()) {
-  const local = d.tz(TZ);
-  const delta = (local.day() - 0 + 7) % 7;
-  return local.subtract(delta, "day").startOf("day");
-}
-
-function isRecycleSunday(d = nowLocal()) {
-  const sunday = thisSunday(d);
-  const anchor = startOfLocalDay(dayjs(RECYCLE_ANCHOR_SUNDAY));
-  const weeks = sunday.diff(anchor, "week");
-  return ((weeks % 2) + 2) % 2 === 0; // safe modulo
-}
+import {
+  ACTIVE_END,
+  ACTIVE_START,
+  TZ,
+  isRecycleSunday,
+  isWithinActiveWindow,
+  nextPickupText,
+  nowLocal,
+} from "../../../lib/schedule.js";
 
 export default function handler(req, res) {
   const method = (req.method || "GET").toUpperCase();
@@ -50,6 +18,8 @@ export default function handler(req, res) {
   const diag = String(req.query.diag || "") === "1";
 
   const localNow = dateOverride ? dayjs.tz(dateOverride, TZ) : nowLocal();
+  const activeNow = forceActive || isWithinActiveWindow(localNow);
+  const nextPickup = activeNow ? "" : nextPickupText(localNow, force === "recycle");
   const updatedAt = localNow.format("MMM D, h:mm a");
 
   const recycle = force === "recycle" ? true : isRecycleSunday(localNow);
@@ -102,6 +72,7 @@ export default function handler(req, res) {
   <div class="view view--full">
     <div class="layout wrap">
       <div class="stack">
+        <div class="title">${nextPickup}</div>
         <div class="subtitle">${subtitleText}</div>
       </div>
     </div>
@@ -112,7 +83,6 @@ export default function handler(req, res) {
   </div>
 </div>`;
 
-  const activeNow = forceActive || isWithinActiveWindow(localNow);
   const htmlOut = activeNow ? fragment : fragmentInactive;
 
   res.setHeader("Cache-Control", "no-store, must-revalidate");
